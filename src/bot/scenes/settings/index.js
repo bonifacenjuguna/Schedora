@@ -388,7 +388,7 @@ async function registerHandlers(bot) {
       savedItems.countByKind('template'),
     ]);
     const text =
-      `ℹ️ About PostStudioX\n\n` +
+      `ℹ️ About Schedora\n\n` +
       `Version: v${config.botVersion}\n` +
       `Environment: ${config.nodeEnv}\n\n` +
       `📊 YOUR USAGE\n` +

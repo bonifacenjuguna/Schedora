@@ -114,7 +114,7 @@ Ground-up rebuild covering nearly every screen. Highlights:
 
 ## v1.2.2 — rebrand
 
-- Bot is now referred to as **PostStudioX** (@PostStudioXBot) throughout:
+- Bot is now referred to as **Schedora** (@SchedoraBot) throughout:
   `/start` welcome message, `/help` intro, Settings → About, `README.md`,
   and `package.json`. No functional changes.
 

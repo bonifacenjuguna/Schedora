@@ -13,7 +13,7 @@ async function startCommand(ctx) {
 
   if (channels.length === 0) {
     await ctx.reply(
-      '🎬 Welcome to PostStudioX.\n\n' +
+      '🎬 Welcome to Schedora.\n\n' +
         "I post, schedule, format, and clean up after myself in your Telegram channels — you tell me what and when, I handle the rest.\n\n" +
         "First thing: I'll need admin rights in a channel before I can do anything there. Tap ⚙️ Settings → 📡 Channels to add one — it takes one tap to confirm, the permissions I ask for are already picked for you.\n\n" +
         'Everything else runs on buttons. /help, /status, and this /start are the only typed commands.',
@@ -34,7 +34,7 @@ async function startCommand(ctx) {
       : "Channels are connected — whenever you're ready, 🎨 Compose is where a post starts.";
 
   await ctx.reply(
-    `👋 Welcome back to PostStudioX.\n\n${statusLine}\n\n` +
+    `👋 Welcome back to Schedora.\n\n${statusLine}\n\n` +
       'Buttons handle everything below — /help and /status stay one tap away if you need them.',
     homeReplyKeyboard()
   );

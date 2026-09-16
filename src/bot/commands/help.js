@@ -4,7 +4,7 @@ const TOPICS = {
   how_it_works: {
     title: '🧭 How this bot works',
     body:
-      "This is PostStudioX (@PostStudioXBot) — it only responds to you. Almost everything is done through *buttons* — two kinds:\n\n" +
+      "This is Schedora (@SchedoraBot) — it only responds to you. Almost everything is done through *buttons* — two kinds:\n\n" +
       '• *Reply keyboard* (bottom bar, below where you type) — main navigation: Compose, Channels, Templates, etc. It changes depending on what screen you\'re on.\n' +
       '• *Inline buttons* (attached to a specific message) — choices tied to that exact message: picking a channel, confirming a send, editing a caption. Tapping one usually edits that same message rather than sending a new one, to keep the chat clean.\n\n' +
       'Only /start, /help, /status are typed commands you\'ll normally use — everything else, tap don\'t type.',

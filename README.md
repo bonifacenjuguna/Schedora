@@ -1,6 +1,6 @@
-# PostStudioX
+# Schedora
 
-@PostStudioXBot — an owner-only Telegram bot for composing, formatting,
+@SchedoraBot — an owner-only Telegram bot for composing, formatting,
 scheduling, and managing posts to your Telegram channels — built with
 Telegraf, PostgreSQL, Redis/BullMQ, and GramJS, designed to run on Railway.
 
