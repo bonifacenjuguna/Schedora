@@ -80,6 +80,17 @@ function ensureLoopDefaults(draft) {
   return draft.options.loop;
 }
 
+// v2.2.8: the auto-repost QUEUE and worker (queue/queues.js,
+// queue/worker.js) existed from the very first big rebuild, but nothing
+// ever let the owner define a rule - see services/autoRepost.js for the
+// other half (the threshold check that actually enqueues a job).
+function ensureAutoRepostDefaults(draft) {
+  if (!draft.options.autoRepost) {
+    draft.options.autoRepost = { enabled: false, targetChannelId: null, viewThreshold: null, fired: false };
+  }
+  return draft.options.autoRepost;
+}
+
 // Applies the ⚙️ Settings → Defaults "strip links automatically" toggle
 // right when a caption is captured, so the preview the owner sees already
 // reflects it - rather than a surprise change happening silently at send time.
@@ -146,6 +157,7 @@ function mediaTypeKeyboard() {
     [Markup.button.callback('📊 Poll', 'cp:type:poll'), Markup.button.callback('🖼🎥 Media Group', 'cp:type:media_group')],
     [Markup.button.callback('📚 From Library', 'cp:library')],
     [Markup.button.callback('📥 Import Existing Post', 'cp:import')],
+    [Markup.button.callback('🍱 Use a Recipe', 'cp:recipe:pick')],
     [Markup.button.callback('❌ Cancel', 'nav:cancel')],
   ]);
 }
@@ -523,6 +535,20 @@ async function handleText(ctx) {
     return;
   }
 
+  if (step === 'awaiting_repost_threshold_custom') {
+    const n = parseInt(text.trim().replace(/[,\s]/g, ''), 10);
+    if (!Number.isInteger(n) || n < 1) {
+      await ctx.reply('Send a whole number of 1 or more, e.g. 2500.');
+      return;
+    }
+    const rule = ensureAutoRepostDefaults(draft);
+    rule.viewThreshold = n;
+    let channelName = null;
+    if (rule.targetChannelId) channelName = (await channelsModel.findByChatId(rule.targetChannelId))?.title || rule.targetChannelId;
+    await ctx.reply(autoRepostMenuText(rule, channelName), await autoRepostMenuKeyboard(rule, draft));
+    return;
+  }
+
   if (step === 'awaiting_format_target') {
     const target = text.trim();
     const applyWhole = target.toUpperCase() === 'ALL';
@@ -570,6 +596,11 @@ async function handleText(ctx) {
   if (step === 'awaiting_template_name_then_send') {
     await saveAsTemplate(ctx, text, { silent: true });
     await doSend(ctx, { undoWindow: true });
+    return;
+  }
+
+  if (step === 'awaiting_recipe_name') {
+    await saveAsRecipe(ctx, text);
     return;
   }
 }
@@ -720,6 +751,57 @@ function loopMenuText(loop) {
   );
 }
 
+const REPOST_THRESHOLD_PRESETS = [100, 500, 1000, 5000, 10000];
+
+async function autoRepostMenuKeyboard(rule, draft) {
+  const rows = [];
+  const channels = await channelsModel.list();
+  // Excludes channels the post already targets - reposting a post into a
+  // channel it's already live in isn't a meaningful "cross-post."
+  const eligible = channels.filter((c) => !draft.channelIds.includes(c.chat_id));
+  rows.push([Markup.button.callback('— Repost to —', 'nav:noop')]);
+  if (eligible.length === 0) {
+    rows.push([Markup.button.callback('No other channels registered', 'nav:noop')]);
+  } else {
+    for (const c of eligible) {
+      rows.push([Markup.button.callback(`${rule.targetChannelId === c.chat_id ? '✅' : '⬜'} ${c.title || c.chat_id}`, `cp:repost:chan:${c.chat_id}`)]);
+    }
+  }
+  rows.push([Markup.button.callback('— At this view count —', 'nav:noop')]);
+  for (let i = 0; i < REPOST_THRESHOLD_PRESETS.length; i += 3) {
+    rows.push(REPOST_THRESHOLD_PRESETS.slice(i, i + 3).map((n) => Markup.button.callback(n.toLocaleString(), `cp:repost:threshold:${n}`)));
+  }
+  rows.push([Markup.button.callback('⌨️ Type a custom number', 'cp:repost:thresholdcustom')]);
+  rows.push([Markup.button.callback(rule.enabled ? '🛑 Disable Auto-Repost' : '✅ Enable Auto-Repost', 'cp:repost:toggle')]);
+  rows.push(backCancelRow('cp:finish:backpreview'));
+  return Markup.inlineKeyboard(rows);
+}
+
+function autoRepostMenuText(rule, channelName) {
+  return (
+    `${header(4)}\n\n📈 AUTO-REPOST ON VIEW THRESHOLD\n\n` +
+    `Target: ${channelName || 'not set'}\n` +
+    `Trigger at: ${rule.viewThreshold ? `${rule.viewThreshold.toLocaleString()} views` : 'not set'}\n` +
+    `Status: ${rule.enabled ? '✅ Enabled' : '⬜ Disabled'}\n\n` +
+    (rule.enabled && (!rule.targetChannelId || !rule.viewThreshold)
+      ? '⚠️ Set both a target channel and a view count before this can actually run.\n\n'
+      : '') +
+    'Requires exact view-count tracking (README step 4 — GramJS) to be configured; ' +
+    'checked every time views are polled, so it can take a little while after crossing the threshold.'
+  );
+}
+
+async function showAutoRepostMenu(ctx) {
+  const draft = ctx.session.draft;
+  const rule = ensureAutoRepostDefaults(draft);
+  let channelName = null;
+  if (rule.targetChannelId) {
+    const ch = await channelsModel.findByChatId(rule.targetChannelId);
+    channelName = ch?.title || rule.targetChannelId;
+  }
+  await ctx.reply(autoRepostMenuText(rule, channelName), await autoRepostMenuKeyboard(rule, draft));
+}
+
 async function buildPreviewPanel(draft, ctx) {
   const validation = await validateDraft(draft, { requireChannels: false });
   const rows = [];
@@ -768,6 +850,9 @@ async function buildPreviewPanel(draft, ctx) {
     rows.push([
       Markup.button.callback(`🔁 Loop Mode: ${draft.options.loop?.enabled ? 'On' : 'Off'}`, 'cp:loop:menu'),
     ]);
+    rows.push([
+      Markup.button.callback(`📈 Auto-Repost: ${draft.options.autoRepost?.enabled ? 'On' : 'Off'}`, 'cp:repost:menu'),
+    ]);
     if (draft.replaceTarget) {
       // v2.2.2 REDESIGN: editing a live post now reuses this exact Compose
       // path (all the same formatting/button/option tools above) instead
@@ -803,6 +888,7 @@ async function buildPreviewPanel(draft, ctx) {
       ]);
       rows.push([Markup.button.callback('▫️▫️ SAVE ▫️▫️', 'nav:noop')]);
       rows.push([Markup.button.callback('💾 Save as Template', 'cp:save:template'), Markup.button.callback('📝 Save as Draft', 'cp:save:draft')]);
+      rows.push([Markup.button.callback('🍱 Save as Recipe', 'cp:save:recipe')]);
       rows.push([Markup.button.callback('▫️▫️ SEND ▫️▫️', 'nav:noop')]);
       rows.push([Markup.button.callback('⏰ Schedule', 'cp:finish:schedule'), Markup.button.callback('🚀 Send Now', 'cp:finish:send')]);
       rows.push([Markup.button.callback('🚀 Send & 💾 Save as Template', 'cp:finish:send_template')]);
@@ -851,6 +937,7 @@ async function doSend(ctx, { undoWindow = true } = {}) {
     kind: 'post', status: 'draft', channelIds: draft.channelIds, mediaType: draft.mediaType,
     mediaItems: draft.mediaItems, caption: draft.caption, entities: draft.entities,
     buttons: draft.buttons, options: draft.options, loopConfig: buildLoopConfig(draft), importedFrom: draft.importedFrom || null,
+    recipeId: draft.recipeId || null,
   });
   const names = await channelNames(draft.channelIds);
 
@@ -951,7 +1038,7 @@ async function finalizeSchedule(ctx, dtUtc, tz) {
     mediaItems: draft.mediaItems, caption: draft.caption, entities: draft.entities,
     buttons: draft.buttons, options: draft.options, scheduledFor: dtUtc.toISO(),
     autoDeleteAt: draft.options.autoDeleteMinutes ? dtUtc.plus({ minutes: draft.options.autoDeleteMinutes }).toISO() : null,
-    loopConfig: buildLoopConfig(draft), importedFrom: draft.importedFrom || null,
+    loopConfig: buildLoopConfig(draft), importedFrom: draft.importedFrom || null, recipeId: draft.recipeId || null,
   });
   await schedulePost(item.id, dtUtc.toISO());
   const names = await channelNames(draft.channelIds);
@@ -974,6 +1061,53 @@ async function saveAsTemplate(ctx, name, { silent = false } = {}) {
     const { promptFolderChoice } = require('../../components/folderPicker');
     await promptFolderChoice(ctx, saved.id);
   }
+}
+
+// A Recipe is a saved settings bundle independent of content (README's
+// "Recipes" section) - options + target channels, deliberately no
+// caption/media/buttons, so it stays reusable across totally different
+// posts. Schema and export/import support for this already existed
+// (saved_items.kind = 'recipe'); this was the missing compose-time UI.
+async function saveAsRecipe(ctx, name) {
+  const draft = ctx.session.draft;
+  await savedItems.create({
+    kind: 'recipe', name, status: 'draft', channelIds: draft.channelIds, options: draft.options,
+  });
+  ctx.session.step = 'preview';
+  await ctx.reply(`🍱 Saved as recipe: "${name}" — pick it from "🍱 Use a Recipe" next time you start a new post.`);
+  await goToPreview(ctx);
+}
+
+async function showRecipePicker(ctx) {
+  const recipes = await savedItems.listByKind('recipe', { limit: 20 });
+  if (recipes.length === 0) {
+    await showStep(
+      ctx,
+      `${header(1)}\n\nNo recipes saved yet. Build a post the way you like it, then use "🍱 Save as Recipe" from its Preview screen to create one.`,
+      Markup.inlineKeyboard([backCancelRow('cp:back:mediatype')])
+    );
+    return;
+  }
+  const rows = recipes.map((r) => [Markup.button.callback(r.name || `Recipe #${r.id}`, `cp:recipe:use:${r.id}`)]);
+  rows.push(backCancelRow('cp:back:mediatype'));
+  await showStep(ctx, `${header(1)}\n\n🍱 Pick a recipe to apply its settings to this post:`, Markup.inlineKeyboard(rows));
+}
+
+async function applyRecipe(ctx, recipeId) {
+  const recipe = await savedItems.findById(recipeId);
+  if (!recipe || recipe.kind !== 'recipe') {
+    await ctx.reply("That recipe couldn't be found — it may have been deleted.");
+    await showMediaTypeStep(ctx);
+    return;
+  }
+  const draft = ctx.session.draft;
+  // Merge, don't replace - autoRepost/loop are nested objects the owner
+  // may have already half-configured before reaching for a recipe.
+  draft.options = { ...draft.options, ...recipe.options };
+  if (recipe.channel_ids?.length) draft.channelIds = [...recipe.channel_ids];
+  draft.recipeId = recipe.id;
+  await ctx.reply(`🍱 Applied recipe "${recipe.name || `#${recipe.id}`}". Now pick what this post actually is:`);
+  await showMediaTypeStep(ctx);
 }
 
 async function registerHandlers(bot) {
@@ -1259,6 +1393,48 @@ async function registerHandlers(bot) {
     await ctx.reply(loopMenuText(loop), loopMenuKeyboard(loop));
   });
 
+  bot.action('cp:repost:menu', requireDraft, async (ctx) => {
+    await ctx.answerCbQuery();
+    await showAutoRepostMenu(ctx);
+  });
+
+  bot.action(/^cp:repost:chan:(.+)$/, requireDraft, async (ctx) => {
+    const chatId = ctx.match[1];
+    await ctx.answerCbQuery();
+    const draft = ctx.session.draft;
+    const rule = ensureAutoRepostDefaults(draft);
+    rule.targetChannelId = chatId;
+    const ch = await channelsModel.findByChatId(chatId);
+    await ctx.reply(autoRepostMenuText(rule, ch?.title || chatId), await autoRepostMenuKeyboard(rule, draft));
+  });
+
+  bot.action(/^cp:repost:threshold:(\d+)$/, requireDraft, async (ctx) => {
+    const n = parseInt(ctx.match[1], 10);
+    await ctx.answerCbQuery();
+    const draft = ctx.session.draft;
+    const rule = ensureAutoRepostDefaults(draft);
+    rule.viewThreshold = n;
+    let channelName = null;
+    if (rule.targetChannelId) channelName = (await channelsModel.findByChatId(rule.targetChannelId))?.title || rule.targetChannelId;
+    await ctx.reply(autoRepostMenuText(rule, channelName), await autoRepostMenuKeyboard(rule, draft));
+  });
+
+  bot.action('cp:repost:thresholdcustom', requireDraft, async (ctx) => {
+    await ctx.answerCbQuery();
+    ctx.session.step = 'awaiting_repost_threshold_custom';
+    await showStep(ctx, `${header(4)}\n\nType the view count to trigger at, e.g. "2500":`, Markup.inlineKeyboard([backCancelRow('cp:repost:menu')]));
+  });
+
+  bot.action('cp:repost:toggle', requireDraft, async (ctx) => {
+    await ctx.answerCbQuery();
+    const draft = ctx.session.draft;
+    const rule = ensureAutoRepostDefaults(draft);
+    rule.enabled = !rule.enabled;
+    let channelName = null;
+    if (rule.targetChannelId) channelName = (await channelsModel.findByChatId(rule.targetChannelId))?.title || rule.targetChannelId;
+    await ctx.reply(autoRepostMenuText(rule, channelName), await autoRepostMenuKeyboard(rule, draft));
+  });
+
   bot.action('cp:edit:caption', requireDraft, async (ctx) => {
     await ctx.answerCbQuery();
     ctx.session.step = 'caption_for_media';
@@ -1343,6 +1519,23 @@ async function registerHandlers(bot) {
     await ctx.reply('📝 Saved as a draft so nothing\'s lost — find it in 📜 History once your channel is added.\n\nNow let\'s add that channel:');
     const channels = require('../channels');
     await channels.enter(ctx);
+  });
+
+  bot.action('cp:save:recipe', requireDraft, async (ctx) => {
+    await ctx.answerCbQuery();
+    ctx.session.step = 'awaiting_recipe_name';
+    await showStep(ctx, `${header(5)}\n\nName this recipe (its settings — options, target channels — get saved, not the content):`, Markup.inlineKeyboard([backCancelRow('cp:finish:backpreview')]));
+  });
+
+  bot.action('cp:recipe:pick', requireDraft, async (ctx) => {
+    await ctx.answerCbQuery();
+    await showRecipePicker(ctx);
+  });
+
+  bot.action(/^cp:recipe:use:(\d+)$/, requireDraft, async (ctx) => {
+    const id = parseInt(ctx.match[1], 10);
+    await ctx.answerCbQuery();
+    await applyRecipe(ctx, id);
   });
 
   bot.action(/^cp:schedpick:(\d+)$/, requireDraft, async (ctx) => {

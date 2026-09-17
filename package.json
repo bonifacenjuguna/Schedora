@@ -1,6 +1,6 @@
 {
   "name": "schedora",
-  "version": "2.2.7",
+  "version": "2.2.8",
   "description": "Schedora (@SchedoraBot) — owner-only Telegram bot for composing, scheduling, and managing posts to Telegram channels.",
   "main": "src/index.js",
   "type": "commonjs",

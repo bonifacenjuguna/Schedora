@@ -53,6 +53,19 @@ async function cancelAutoDelete(savedItemId) {
   if (job) await job.remove();
 }
 
+// Auto-repost-on-view-threshold: the worker for this queue already existed
+// (queue/worker.js's autoRepostWorker), but nothing ever called .add() on
+// it - there was no rule-creation UI, so the queue sat wired but silent.
+// See services/autoRepost.js for the threshold check that enqueues this,
+// and create-post/index.js for where the rule itself gets configured.
+async function scheduleAutoRepost(savedItemId, targetChannelId) {
+  // jobId includes the target so re-arming a rule (e.g. after editing it
+  // and it fires again) toward a *different* channel doesn't collide with
+  // a still-in-flight job for the previous target.
+  const jobId = `repost-${savedItemId}-${targetChannelId}`;
+  return autoRepostQueue.add('repost', { savedItemId, targetChannelId }, { jobId });
+}
+
 module.exports = {
   scheduledPostQueue,
   autoDeleteQueue,
@@ -62,4 +75,5 @@ module.exports = {
   cancelScheduledPost,
   scheduleAutoDelete,
   cancelAutoDelete,
+  scheduleAutoRepost,
 };

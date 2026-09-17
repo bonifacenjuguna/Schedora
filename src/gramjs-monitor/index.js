@@ -9,6 +9,7 @@ const config = require('../config/env');
 const statsModel = require('../db/models/stats');
 const { safeRedis } = require('../queue/redisClient');
 const { drainCommands } = require('../queue/gramjsCommands');
+const autoRepost = require('../services/autoRepost');
 
 const POLL_INTERVAL_MS = 15 * 60 * 1000; // 15 min - deliberately not aggressive, per spec caveat
 const COMMAND_INTERVAL_MS = 10 * 1000; // owner-triggered actions should feel responsive, unlike view polling
@@ -69,6 +70,16 @@ async function pollViews(client) {
   }
 
   await safeRedis.set('gramjs:last_poll_at', Date.now().toString());
+
+  // Auto-repost-on-threshold: views only ever change here (this is the
+  // only place `stats.views` gets written), so right after a poll cycle
+  // is exactly when a threshold could newly be crossed - check now rather
+  // than on a separate timer that could race ahead of fresh data.
+  try {
+    await autoRepost.checkThresholds();
+  } catch (err) {
+    console.warn(`[gramjs-monitor] Auto-repost threshold check failed: ${err.message}`);
+  }
 }
 
 // Handles cross-process commands from the main bot that need the MTProto

@@ -34,4 +34,16 @@ async function allTrackedRefs() {
   return res.rows;
 }
 
-module.exports = { upsertMessageRef, updateViews, updateReactions, forSavedItem, allTrackedRefs };
+// Highest view count seen across every channel a post went to - used by the
+// auto-repost-on-threshold check, since a post sent to several channels
+// should trigger off whichever copy is performing best, not require every
+// copy to individually cross the line.
+async function maxViewsForItem(savedItemId) {
+  const res = await db.query(
+    `SELECT COALESCE(MAX(views), 0)::int AS max_views FROM stats WHERE saved_item_id = $1`,
+    [savedItemId]
+  );
+  return res.rows[0].max_views;
+}
+
+module.exports = { upsertMessageRef, updateViews, updateReactions, forSavedItem, allTrackedRefs, maxViewsForItem };

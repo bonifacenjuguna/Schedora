@@ -17,7 +17,13 @@ function serializeColumn(col, raw) {
 
 async function create(fields) {
   const cols = ['kind', 'name', 'status', 'channel_ids', 'media_type', 'media_items',
-    'caption', 'entities', 'buttons', 'options', 'scheduled_for', 'auto_delete_at', 'loop_config', 'imported_from'];
+    'caption', 'entities', 'buttons', 'options', 'scheduled_for', 'auto_delete_at', 'loop_config', 'imported_from',
+    // v2.2.8 FIX: recipe_id has existed on the table since 001_init.sql
+    // (with an index-free FK back to saved_items) but was never in this
+    // column list, never read anywhere, and had no writer - a recipe
+    // used to build a post left no trace of which recipe it came from.
+    // Wired up now that Recipes have an actual "use this recipe" UI.
+    'recipe_id'];
   const values = cols.map((c) => {
     const camelKey = c.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
     const raw = fields[camelKey] !== undefined ? fields[camelKey] : defaultFor(c);
@@ -247,8 +253,34 @@ async function pruneOldVersions(keep = 10) {
   return res.rows.length;
 }
 
+// Sent posts carrying an enabled, not-yet-fired auto-repost rule (see
+// create-post/index.js's Auto-Repost menu for how options.autoRepost gets
+// set: { enabled, targetChannelId, viewThreshold, fired }). Read by
+// services/autoRepost.js's threshold check.
+async function findAutoRepostCandidates() {
+  const res = await db.query(
+    `SELECT * FROM saved_items
+     WHERE status = 'sent'
+       AND options->'autoRepost'->>'enabled' = 'true'
+       AND COALESCE(options->'autoRepost'->>'fired', 'false') <> 'true'`
+  );
+  return res.rows;
+}
+
+// Marks a rule as fired via a direct jsonb_set rather than
+// updateWithVersion - this is an internal system flag flipping once a
+// threshold is crossed, not a content edit the owner made, so it
+// shouldn't create a version-history entry or bump `version`.
+async function markAutoRepostFired(id) {
+  await db.query(
+    `UPDATE saved_items SET options = jsonb_set(options, '{autoRepost,fired}', 'true', true), updated_at = now() WHERE id = $1`,
+    [id]
+  );
+}
+
 module.exports = {
   create, findById, listByKind, countByKind, listScheduled, listPendingAutoDelete, countPendingAutoDelete, findByMessageRef,
   updateWithVersion, listVersions, rollbackToVersion,
   trash, restoreFromTrash, purgeOldTrash, hardDelete, hardDeleteAllPosts, pruneOldVersions,
+  findAutoRepostCandidates, markAutoRepostFired,
 };
