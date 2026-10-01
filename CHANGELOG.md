@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.2.9 — pre-ship verification pass (no feature changes)
+
+Release-readiness sweep after a long offline period. Nothing functional was changed; this is a verification and housekeeping release.
+
+- **Verified:** every file in `src/` plus `smoke-test.js` parses cleanly; all relative `require()` paths resolve and every destructured import matches a real export (scripted cross-module check, 0 problems); a TypeScript `checkJs` pass found no undefined variables or real type errors (remaining reports were false positives: Node globals, and the two `savedItems` declarations in `watchdog/index.js` that live in separate `if`/`else` blocks); smoke test: 80 passed, with the only 2 failures being checks that need `pg`/`luxon` installed (sandbox had no network).
+- **Dockerfile base image `node:18-slim` → `node:20-slim`** (Node 18 is end-of-life); `engines.node` raised to `>=20.0.0` to match.
+- **Added `.dockerignore`** so a local `node_modules` or `.env` can never get baked into the image.
+- Version bumped to 2.2.9 (read automatically from `package.json`).
+
 ## v2.2.8 — Auto-Repost rules, a Recipe picker, and a dead column wired up
 
 - **Auto-Repost-on-threshold now has an actual rule UI.** The queue and worker for this (`autoRepostQueue`/`autoRepostWorker`) existed since the very first rebuild, but nothing ever called `.add()` on it — there was no way to define *when* it should fire. Preview now has a "📈 Auto-Repost" menu: pick a target channel (any registered channel other than the ones this post already goes to) and a view-count threshold (presets or a custom number), then enable it. A new `services/autoRepost.js` checks every sent post's rule right after each GramJS view-count poll and enqueues the repost the moment the highest view count across the post's channels crosses the threshold — same "queued truthfully" guarantee the rest of the queue-based features already give. Like exact view counts generally, this only does anything once GramJS view tracking (README step 4) is configured — the regular Bot API has no view-count endpoint to check against.
